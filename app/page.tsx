@@ -1,101 +1,132 @@
-import Image from "next/image";
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { DropZone } from "@/components/DropZone";
+import { UploadProgress } from "@/components/UploadProgress";
+import { DocumentList } from "@/components/DocumentList";
+import { StatsBar } from "@/components/StatsBar";
+import {
+  Collection,
+  fetchAllDocuments,
+  fetchStats,
+  deleteDocument,
+  uploadFile,
+  StatsResponse,
+} from "@/lib/api";
+
+type DocWithCollection = Awaited<ReturnType<typeof fetchAllDocuments>>[number];
 
 export default function Home() {
-  return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-8 row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="https://nextjs.org/icons/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-semibold">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+  const [docs, setDocs] = useState<DocWithCollection[]>([]);
+  const [stats, setStats] = useState<StatsResponse | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [uploadingFilename, setUploadingFilename] = useState<string>();
+  const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [isLoadingDocs, setIsLoadingDocs] = useState(true);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+  const refresh = useCallback(async () => {
+    const [allDocs, allStats] = await Promise.all([
+      fetchAllDocuments().catch(() => []),
+      fetchStats().catch(() => null),
+    ]);
+    setDocs(allDocs);
+    setStats(allStats);
+  }, []);
+
+  useEffect(() => {
+    refresh().finally(() => setIsLoadingDocs(false));
+  }, [refresh]);
+
+  const handleUpload = useCallback(
+    async (file: File, collection: Collection, accountId: string, sfAccountId: string) => {
+      setIsUploading(true);
+      setProgress(10);
+      setUploadingFilename(file.name);
+      setMessage(null);
+
+      try {
+        setProgress(30);
+        const result = await uploadFile(
+          file,
+          collection,
+          accountId || undefined,
+          sfAccountId || undefined
+        );
+        setProgress(90);
+        await refresh();
+        setProgress(100);
+        setMessage({
+          text: `✓ "${result.filename}" uploaded to ${result.collection} as ${result.chunks} chunks.${
+            result.account_id ? ` Account: ${result.account_id}` : ""
+          }`,
+          type: "success",
+        });
+      } catch (err) {
+        setMessage({
+          text: `✗ ${err instanceof Error ? err.message : "Upload failed"}`,
+          type: "error",
+        });
+      } finally {
+        setIsUploading(false);
+        setProgress(0);
+        setUploadingFilename(undefined);
+      }
+    },
+    [refresh]
+  );
+
+  const handleDelete = useCallback(
+    async (id: string, collection: Collection) => {
+      try {
+        await deleteDocument(id, collection);
+        await refresh();
+      } catch (err) {
+        setMessage({
+          text: `✗ Delete failed: ${err instanceof Error ? err.message : "Unknown error"}`,
+          type: "error",
+        });
+      }
+    },
+    [refresh]
+  );
+
+  return (
+    <main className="max-w-5xl mx-auto py-12 px-4">
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold text-gray-900">Document Upload</h1>
+        <p className="mt-2 text-gray-500">
+          Upload documents to the Weaviate knowledge base for RAG retrieval.
+        </p>
+      </div>
+
+      <StatsBar stats={stats} />
+
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
+        <DropZone onUpload={handleUpload} isUploading={isUploading} />
+
+        {isUploading && (
+          <UploadProgress progress={progress} filename={uploadingFilename} />
+        )}
+
+        {message && (
+          <div
+            className={`mt-4 rounded-lg px-4 py-3 text-sm ${
+              message.type === "success"
+                ? "bg-green-50 text-green-800 border border-green-200"
+                : "bg-red-50 text-red-800 border border-red-200"
+            }`}
           >
-            <Image
-              className="dark:invert"
-              src="https://nextjs.org/icons/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:min-w-44"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-6 flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+            {message.text}
+          </div>
+        )}
+      </div>
+
+      <DocumentList
+        docs={docs}
+        onDelete={handleDelete}
+        isLoading={isLoadingDocs}
+      />
+    </main>
   );
 }
